@@ -1,0 +1,32 @@
+{
+  "name": "runs-urban-game",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev:backend": "backend\\.venv\\Scripts\\uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "dev:all": "concurrently -n backend,frontend -c cyan,green \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "test:backend": "backend\\.venv\\Scripts\\pytest backend\\tests -v",
+    "test:frontend": "npm run test --prefix frontend",
+    "test": "npm run test:backend && npm run test:frontend",
+    "build:frontend": "npm run build --prefix frontend"
+  },
+  "keywords": [
+    "gps",
+    "game",
+    "manhunt",
+    "tag",
+    "fastapi",
+    "react",
+    "mobile-web",
+    "pwa",
+    "websocket",
+    "realtime"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
