@@ -51,3 +51,8 @@ android/.gradle/
 .env
 .env.local
 .env.*.local
+.dev.vars
+.wrangler/
+
+# Archived Frontend (local reference only)
+legacy-frontend/

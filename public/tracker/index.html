@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Runs GPS Tracker</title>
+    <link rel="manifest" href="/tracker/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/tracker/icon.svg" />
+    <link rel="stylesheet" href="/tracker/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="header">
+        <div class="brand">
+          <img src="/tracker/icon.svg" alt="" class="brand-icon" width="32" height="32" />
+          <div>
+            <h1>Runs Tracker</h1>
+            <p class="subtitle">Temporary Web GPS Beacon</p>
+          </div>
+        </div>
+        <span id="status-badge" class="badge badge-idle">Idle</span>
+      </header>
+
+      <section class="card">
+        <div class="field">
+          <label for="input-token">API Token</label>
+          <input
+            id="input-token"
+            type="password"
+            autocomplete="off"
+            placeholder="Enter server API_TOKEN"
+          />
+        </div>
+
+        <div class="field">
+          <label for="input-label">Display Label (optional)</label>
+          <input
+            id="input-label"
+            type="text"
+            maxlength="64"
+            autocomplete="nickname"
+            placeholder="e.g. Alice"
+          />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="input-interval">Push Interval</label>
+            <select id="input-interval">
+              <option value="2000">Every 2s</option>
+              <option value="3000" selected>Every 3s</option>
+              <option value="5000">Every 5s</option>
+              <option value="10000">Every 10s</option>
+            </select>
+          </div>
+          <div class="field field-end">
+            <button id="btn-toggle" type="button" class="btn-primary">
+              Start Tracking
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card telemetry" aria-live="polite">
+        <h2>Live Session</h2>
+        <dl class="stats-grid">
+          <div class="stat">
+            <dt>Session ID</dt>
+            <dd id="stat-session" class="mono">—</dd>
+          </div>
+          <div class="stat">
+            <dt>Updates Sent</dt>
+            <dd id="stat-count">0</dd>
+          </div>
+          <div class="stat">
+            <dt>Latitude</dt>
+            <dd id="stat-lat" class="mono">—</dd>
+          </div>
+          <div class="stat">
+            <dt>Longitude</dt>
+            <dd id="stat-lon" class="mono">—</dd>
+          </div>
+          <div class="stat">
+            <dt>Accuracy</dt>
+            <dd id="stat-accuracy">—</dd>
+          </div>
+          <div class="stat">
+            <dt>Battery</dt>
+            <dd id="stat-battery">—</dd>
+          </div>
+          <div class="stat">
+            <dt>Screen Wake Lock</dt>
+            <dd id="stat-wakelock">Off</dd>
+          </div>
+          <div class="stat">
+            <dt>Last Push</dt>
+            <dd id="stat-last-push">—</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section id="error-banner" class="error-banner" hidden role="alert"></section>
+
+      <footer class="footer">
+        <a href="/" class="link">Open Live Map →</a>
+        <button id="btn-clear-token" type="button" class="link-btn">
+          Clear saved token
+        </button>
+      </footer>
+    </main>
+
+    <script type="module" src="/tracker/js/main.js"></script>
+  </body>
+</html>

@@ -1,93 +1,99 @@
-# 🏛️ RUNS System Architecture & Engineering Principles
+# Architecture & Game State Machine
 
-A high-performance, real-time multiplayer GPS tag and stealth survival system for mobile devices. Built using **Python FastAPI** (server-authoritative backend) and **React 18 TypeScript** (tactical mobile HUD).
+## System Overview
 
----
+Runs uses a **push-based HTTPS GPS ingestion** architecture so mobile clients initiate outbound requests (avoiding cellular CGNAT/firewall issues) while map views receive real-time broadcasts over **WebSockets**.
 
-## 1. High-Level System Overview
-
-```
-+-------------------------------------------------------------+
-|                  MOBILE CLIENTS (React / PWA)               |
-|  - Geolocation Provider (25s silent / 4s burst cycle)       |
-|  - Tactical SVG Radar & Range Rings                         |
-|  - Haptics, Audio Synthesizer, Wake Lock                    |
-+------------------------------+------------------------------+
-                               |
-              HTTP / REST API  |  WebSocket (Duplex)
-              [JSON Payloads]  |  [Real-Time Events]
-                               |
-+------------------------------v------------------------------+
-|                 FASTAPI SERVER (Python 3.14+)               |
-|  - app/api/v1/endpoints/auth.py   (Instant Sign-in / HMAC)  |
-|  - app/api/v1/endpoints/rooms.py  (Lobbies / Match Admin)   |
-|  - app/api/v1/websockets/gateway  (Burst Pings & Tags)      |
-+------------------------------+------------------------------+
-                               |
-+------------------------------v------------------------------+
-|            SERVER-AUTHORITATIVE IN-MEMORY ENGINE            |
-|  - Spatial Engine: Haversine distance, kinetic sprint filter |
-|  - Tag Engine: 10m physical catch verification & challenges  |
-|  - Room Manager: Authoritative 1s tick, geofence shrinking  |
-|  - Memory Store: __slots__ models, bounded 5-item deques,    |
-|    and 60s periodic TTL garbage collection                   |
-+-------------------------------------------------------------+
+```mermaid
+flowchart LR
+    Browser["Web Game UI (/) + /tracker/js/gps-sender.js"] -->|"POST /api/* & /tracker/api/*"| Worker["Cloudflare Worker (src/index.ts)"]
+    APK["Future Native APK"] -->|"POST /api/*"| Worker
+    Worker -->|"D1 Queries (SQLite)"| D1[("Cloudflare D1")]
+    Worker -->|"Session Updates + GPS"| SessionDO["LocationHub DO (session:<id>)"]
+    Worker -->|"Global Sync + Pins"| DashDO["LocationHub DO (dashboard)"]
+    SessionDO -->|"DO Alarm: IN_GAME DC expiry"| SessionDO
+    SessionDO <-->|"WS /ws/sessions/:id"| Browser
+    DashDO <-->|"WS /ws/dashboard"| Dashboard["Global Dev Dashboard (/dashboard/)"]
 ```
 
 ---
 
-## 2. Low-Footprint In-Memory Architecture
+## Game State Machine
 
-### The Problem
-Traditional in-memory game servers suffer from rapid RAM bloat caused by:
-1. Leaked sessions from disconnected or abandoned players.
-2. Unbounded location history arrays appending coordinates every few seconds.
-3. Python `__dict__` overhead on every object (allocating 150-300 bytes of hash table per instance).
-4. Zombie match rooms that never terminate.
+```mermaid
+stateDiagram-v2
+    [*] --> PLAYER: POST /api/players (callsign)
+    PLAYER --> GPS_CHECK: Create or Join Session
+    GPS_CHECK --> GPS_CHECK: Retry until 1 valid GPS fix
+    GPS_CHECK --> WAITING_LOBBY: POST /tracker/api/gps/test succeeds\n+ Create/Join Session
+    WAITING_LOBBY --> WAITING_LOBBY: Role toggles (Hunter/Runner)\nZero GPS polling
+    WAITING_LOBBY --> IN_GAME: Host starts match (1+ players)
+    IN_GAME --> IN_GAME: Continuous GPS push (2000ms mutable)\nCommon session live map\nDO Alarm DC expiry (30s)
+    WAITING_LOBBY --> ENDED: Host leaves or disbands
+    IN_GAME --> ENDED: Host leaves or ends match
+    ENDED --> PLAYER: Return to Pre-Lobby
+```
 
-### The Solution in RUNS
+### State Rules & Invariants
 
-1. **Slotted Dataclasses (`__slots__ = True`)**:
-   By using `__slots__` across all in-memory domain models (`GeoPoint`, `PlayerState`, `TagChallenge`), Python eliminates the per-instance `__dict__`. Memory per player/point is reduced by ~70%, and attribute lookup speeds increase by ~20%.
+1. **`PLAYER` (Signed In, No Session)**
+   - Players register a callsign via `POST /api/players` and receive a `player_id` (`p_<8-hex>`) plus a private `player_token` (stored only as a SHA-256 hash in D1).
+   - **No global `API_TOKEN` is required.**
 
-2. **Bounded History Deques (`collections.deque(maxlen=5)`)**:
-   Instead of appending location breadcrumbs into unbounded lists, each player holds a fixed-length circular deque of size 5:
-   ```python
-   positions: deque = field(default_factory=lambda: deque(maxlen=5))
-   ```
-   When the 6th position fix arrives, the oldest is discarded instantly in `O(1)`. Memory usage per player remains constant regardless of match duration.
+2. **`GPS_CHECK` (Pre-Lobby Test GPS Gate)**
+   - Triggered whenever a player attempts to **create** or **join** a lobby.
+   - The client acquires a real device GPS fix (retrying until at least 1 succeeds) and sends it to `POST /tracker/api/gps/test` (web) or `POST /api/gps/test` (future APK).
+   - Both frontend and backend enforce `gps_verified === true` before allowing entry into `WAITING_LOBBY`.
 
-3. **Background TTL Garbage Collection**:
-   A lightweight async background worker wakes every 60 seconds to prune:
-   - Sessions older than 24 hours without activity.
-   - Rooms with 0 active players after 5 minutes.
-   - Finished games (`GAME_OVER`) after 10 minutes.
+3. **`WAITING_LOBBY`**
+   - **Zero GPS polling** occurs in this state.
+   - Players are **not** auto-disconnected by inactivity alarms while waiting.
+   - **Interactive Boundary & Duration Setup:** Every player sees a fixed-size map (`260px` tall) with centered Play Zone + Yellow Zone rings, initialized to the host's GPS test fix (`300m` default radius, `100m–2000m` limits, `+25m` Yellow Zone buffer) and `15m` default match duration. **Only the host** can pan/zoom the map or change duration (`POST /api/sessions/:id/config`); non-hosts see a live-synced read-only view.
+   - Players can toggle roles (`hunter` / `runner`), view the live roster via `/ws/sessions/:sessionId`, and leave.
+   - The host can start the match with **1+ players** (any role) or disband the lobby.
 
-4. **Live Memory Telemetry**:
-   Exposed via `GET /api/v1/health` and the client's **Memory Modal**:
-   - Process RSS (MB)
-   - Process VMS (MB)
-   - Active rooms count
-   - Active player count
-   - Tracked breadcrumbs count
+4. **`IN_GAME`**
+   - Every active player in the session sees the **same session-scoped live map** (irrespective of role) showing the Play Zone ring and outer Yellow Zone ring. Players from other sessions never appear.
+   - **Zone Enforcement & Red Zone 30s Disqualification Timer:**
+     - `PLAY_ZONE` (`distance <= zone_radius_m`): normal gameplay.
+     - `YELLOW_ZONE` (`zone_radius_m < distance <= zone_radius_m + 25m`): buffer for typical smartphone GPS error; displays a persistent amber warning banner + pulsing screen border.
+     - `RED_ZONE` (`distance > zone_radius_m + 25m`): starts a server-authoritative `30s` countdown (`red_zone_entered_at_ms`, configurable via `RED_ZONE_TIMEOUT_MS`). Subsequent pushes preserve the remaining time; returning to Play/Yellow Zone clears the timer; exceeding the countdown **disqualifies** the player (`status = 'disqualified'`, timer cleared, `player_disqualified` WS event) — eliminating **both Hunters and Runners** in both Elimination and Infection modes with no exceptions.
+   - **DC Headcount Grace & Win Conditions:**
+     - After `30s` of silence (`DEVICE_TIMEOUT_MS`), a player becomes `disconnected` (pin grayed out) but **stays in headcount for an additional `30s`** (`DC_HEADCOUNT_GRACE_MS` → `60s` total silence). At `60s`, they drop out of headcount; if they later resume GPS while the match is active, they are reinstated and headcount increments back up.
+     - Catching, Leaving, Disqualification, and 60s DC expiry all decrement headcount and immediately trigger win-condition checks: **0 Runners → Hunters win**; **0 Hunters → Runners win**; **Match timer `00:00` with >= 1 Runner → Runners win**.
+   - **Hide & Seek Mode Rules (`game_mode = 'hide_and_seek'`):**
+     - **Host Lobby Options:** `catch_mode` (`elimination` or `infection`), `hide_time_sec` (`15–600s`, default `120s`), and `infection_detained_sec` (`15–600s`, default `60s`, shown when `catch_mode === 'infection'`).
+     - **Role-Filtered Visibility (Server-Enforced):**
+       - **Runners** see other Runners live and receive Hunter positions via a pulsating broadcast every **`15s`** (`HUNTER_PULSE_MS`, no live Hunter stream).
+       - **Hunters** see other Hunters live and see Runners strictly through the Search Circle state machine (`HIDDEN` → `SAMPLING` → `IN_CIRCLE` → `COMPROMISED` → `COLD`).
+     - **Search Circle Generation:** Right after `HIDING` ends (and `40s` after a Runner's trail goes cold), the Runner switches to **`1s` GPS polling for `5s`** (`SAMPLING`). The server averages the samples, picks a uniformly random point inside a **`15m` radius** disk around that average (`r = 15 * sqrt(U1)`), and creates a **`20m` radius** search circle centered at that point (mathematically guaranteeing the averaged position lies inside the 20m circle).
+     - **Compromised Live-Feed Duration Equation:** If a Runner leaves their `20m` search circle (`distance > 20m`), they are notified (`location_compromised`) and Hunters receive their live GPS feed for:
+       $$T_{\text{compromised}}(d_0) = \text{clamp}\!\left(30 + \left\lfloor \frac{d_0}{10} \right\rfloor,\ 30,\ 120\right) \text{ seconds}$$
+       where $d_0$ is the initial Haversine distance (meters) between the Runner and the nearest active Hunter at the moment of compromise (`min = 30s`, `+1s` per `10m` separation, capped at `120s`).
+     - **Trail Cold & Circle Recreation:** If uncaught when $T_{\text{compromised}}$ expires, both sides are notified (`trail_cold`), Hunters see a static **Last Location Pin**, and after **`40s`** (`COLD_COOLDOWN_MS`) the server re-runs the 5s `SAMPLING` window to create a new `20m` search circle.
+     - **4-Digit Catch PIN (`POST /api/sessions/:id/catch`), Dead Marker, `detained` & `spectator` States:** Each Runner receives a private random 4-digit PIN on match start. Hunters submit `{ target_player_id, pin }` during `SEEKING`. Catching broadcasts the event to everyone and places a persistent **Dead / Caught Marker (`✕`)** at `(caught_lat, caught_lon)` on the board.
+       - **Elimination mode:** Caught Runner enters official state **`detained`** for **1 minute** (`DETAINED_DURATION_MS = 60000` ms) — GPS polling stops and the server strips **all** pins, circles, and markers from their map (anti-ghosting). After 1 minute, the DO alarm promotes them to official state **`spectator`**, unlocking the full live map view.
+       - **Infection mode:** Caught Runner flips to `role = 'hunter'` and enters official state **`detained`** for the host-configured `infection_detained_sec` (default `60s`) — GPS polling stops, catching is blocked, and all map pins/circles/markers are stripped. When the detained timer expires, the DO alarm promotes them to **`active` Hunter**, increments Hunter headcount, and sends them the exact same unified Hunter view as every other Hunter (live Hunters + Runner `20m` Search Circles / Compromised live feeds / Cold Last Location Pins / Dead Markers).
+       - When 0 active Runners remain, `match_ended` (`winner: 'hunters'`) is broadcast.
+   - Identity for every GPS push is `(session_id, player_id)`, derived exclusively from `player_token` and active session membership — client-supplied `device_id` or `player_id` fields are ignored.
+   - **Mutable Polling Interval:** `public/tracker/js/gps-sender.js` defaults to `2000` ms (`DEFAULT_GPS_POLL_INTERVAL_MS`) and exposes `setIntervalMs(ms)` / `getIntervalMs()` (mounted on `window.__runsGpsSender`) so future mechanics can vary the interval at runtime without breaking timers or leaking intervals.
+   - **DC Gray-Out & Auto-Reinstatement:** `LocationHub` schedules a Durable Object `alarm()` for `DEVICE_TIMEOUT_MS` (default `30000` ms). Silent in-game players are marked `disconnected` in D1 and broadcast as `player_disconnected` / `device_status (disconnected)` — their pin **stays on the map grayed out** at their last-known location. If the same player resumes sending GPS, they are **automatically reinstated** (`status = 'active'`) with the exact same `session_id`, `player_id`, `name`, and `role`, restoring their pin color. Pins are removed from the map **only** when the player explicitly clicks **Leave** (`status = 'left'` → `player_left` / `device_removed`) or the host ends the session.
 
 ---
 
-## 3. Geospatial & Kinetic Rules
+## Isolation Boundaries & Future Cleanup
 
-1. **Haversine Distance**:
-   Calculates exact spherical great-circle distance between two GPS fixes:
-   $$\Delta\sigma = 2 \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta\phi}{2}\right) + \cos\phi_1\cos\phi_2\sin^2\left(\frac{\Delta\lambda}{2}\right)}\right)$$
-   $$d = R \cdot \Delta\sigma \quad (R \approx 6,371,000\text{ m})$$
+### Temporary `/tracker/*` Browser-to-APK Boundary
+All temporary browser GPS sender code is isolated so replacing it with a native APK leaves zero dead code:
+- **Frontend:** `public/tracker/` (including `public/tracker/js/gps-sender.js`)
+- **Backend:** `src/tracker/router.ts` (mounted via a single `pathname.startsWith("/tracker/api/")` block in `src/index.ts`)
+- **Tests:** `test/tracker.test.ts`
 
-2. **Kinetic Sprint Filter**:
-   GPS receivers frequently produce multipath jumps due to tall buildings. If a player appears to travel faster than Usain Bolt's maximum sprint speed ($13.5\text{ m/s} \approx 48.6\text{ km/h}$), the packet is rejected as anomalous.
+**Cutover Checklist (when switching to native APK):**
+1. Delete `public/tracker/`, `src/tracker/`, and `test/tracker.test.ts`.
+2. Remove the `handleTrackerApi` import and 3-line mount block from `src/index.ts`.
+3. Point the native APK to the permanent core endpoints (`/api/gps/test`, `/api/location`, `/api/disconnect`).
 
-3. **Inverse-Variance Weighted Centroid**:
-   During the 4-second burst phase, multiple fixes are sampled. Each fix is weighted by:
-   $$w_i = \frac{1}{\max(1, \text{accuracy}_i^2)}$$
-   $$\text{Centroid} = \left(\frac{\sum w_i \cdot \text{lat}_i}{\sum w_i}, \frac{\sum w_i \cdot \text{lng}_i}{\sum w_i}\right)$$
-   Fixes with accuracy $> 25\text{m}$ are automatically discarded.
-
-4. **Physical Tag Threshold**:
-   Hunters can only execute a tag when the server calculates physical distance $\le 10\text{m}$.
+### Standalone Dev/Test Global Dashboard (`/dashboard/`)
+- Lives in `public/dashboard/` (served at `/dashboard/`), powered by `/ws/dashboard` and `GET /api/dashboard`.
+- Unauthenticated during dev/test, excluded from the future APK, and independently removable.

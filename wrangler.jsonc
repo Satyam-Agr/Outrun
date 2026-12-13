@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "runs-gps-backend",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-05-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS"
+  },
+  "vars": {
+    "DEVICE_TIMEOUT_MS": "30000"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "runs-gps-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LOCATION_HUB",
+        "class_name": "LocationHub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["LocationHub"]
+    }
+  ]
+}

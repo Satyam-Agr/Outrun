@@ -1,0 +1,232 @@
+@import "tailwindcss";
+
+@theme {
+  /* Neutrals */
+  --color-bg: #161A22;
+  --color-surface-1: #1E232D;
+  --color-surface-2: #272D39;
+  --color-surface-3: #313848;
+  --color-line: #3A4254;
+  --color-text-hi: #EDEFF5;
+  --color-text-mid: #A4ABBD;
+  --color-text-lo: #6E7689;
+
+  /* Signal accents */
+  --color-brand: #C6F432;
+  --color-brand-soft: rgb(198 244 50 / 0.14);
+  --color-brand-ink: #161A22;
+
+  --color-hunter: #FF5F45;
+  --color-hunter-soft: rgb(255 95 69 / 0.14);
+  --color-hunter-ink: #FFFFFF;
+
+  --color-runner: #34E0A1;
+  --color-runner-soft: rgb(52 224 161 / 0.14);
+  --color-runner-ink: #161A22;
+
+  --color-caution: #FFB547;
+  --color-caution-soft: rgb(255 181 71 / 0.14);
+  --color-caution-ink: #161A22;
+
+  --color-hazard: #FF2D55;
+  --color-hazard-soft: rgb(255 45 85 / 0.14);
+  --color-hazard-ink: #FFFFFF;
+
+  --color-cold: #8CCBFF;
+  --color-cold-soft: rgb(140 203 255 / 0.14);
+  --color-cold-ink: #161A22;
+
+  --color-spectator: #B79CFF;
+  --color-spectator-soft: rgb(183 156 255 / 0.14);
+  --color-spectator-ink: #FFFFFF;
+
+  --color-detained: #8B92A3;
+  --color-detained-soft: rgb(139 146 163 / 0.14);
+  --color-detained-ink: #161A22;
+
+  /* Fonts */
+  --font-sans: "Archivo Variable", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
+
+  /* Radii */
+  --radius-control: 8px;
+  --radius-card: 16px;
+  --radius-sheet: 24px;
+}
+
+:root {
+  --bg: #161A22;
+  --surface-1: #1E232D;
+  --surface-2: #272D39;
+  --surface-3: #313848;
+  --line: #3A4254;
+  --text-hi: #EDEFF5;
+  --text-mid: #A4ABBD;
+  --text-lo: #6E7689;
+
+  --brand: #C6F432;
+  --brand-soft: rgb(198 244 50 / 0.14);
+  --brand-ink: #161A22;
+
+  --hunter: #FF5F45;
+  --hunter-soft: rgb(255 95 69 / 0.14);
+  --hunter-ink: #FFFFFF;
+
+  --runner: #34E0A1;
+  --runner-soft: rgb(52 224 161 / 0.14);
+  --runner-ink: #161A22;
+
+  --caution: #FFB547;
+  --caution-soft: rgb(255 181 71 / 0.14);
+  --caution-ink: #161A22;
+
+  --hazard: #FF2D55;
+  --hazard-soft: rgb(255 45 85 / 0.14);
+  --hazard-ink: #FFFFFF;
+
+  --cold: #8CCBFF;
+  --cold-soft: rgb(140 203 255 / 0.14);
+  --cold-ink: #161A22;
+
+  --spectator: #B79CFF;
+  --spectator-soft: rgb(183 156 255 / 0.14);
+  --spectator-ink: #FFFFFF;
+
+  --detained: #8B92A3;
+  --detained-soft: rgb(139 146 163 / 0.14);
+  --detained-ink: #161A22;
+
+  --glass-bg: rgb(30 35 45 / 0.82);
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--text-hi);
+  font-family: var(--font-sans);
+  font-variation-settings: "wdth" 100;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-display {
+  font-family: var(--font-sans);
+  font-variation-settings: "wdth" 125;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.font-hud {
+  font-family: var(--font-sans);
+  font-variation-settings: "wdth" 75;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-card {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--line);
+}
+
+/* Native <dialog> top-layer modal rules */
+dialog {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-hi);
+  max-width: 100vw;
+  max-height: 100dvh;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgb(10 13 18 / 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.runs-sheet[open] {
+  display: flex;
+  flex-direction: column;
+  margin: auto 0 0 0;
+  width: 100%;
+  max-width: 520px;
+  left: 50%;
+  transform: translateX(-50%);
+  position: fixed;
+  bottom: 0;
+  background: var(--surface-1);
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  border-radius: 24px 24px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  max-height: 86dvh;
+  overflow-y: auto;
+}
+
+dialog.runs-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+  width: calc(100% - 32px);
+  max-width: 380px;
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+/* Striped hazard & caution patterns */
+.stripe-caution {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--caution),
+    var(--caution) 10px,
+    #251D10 10px,
+    #251D10 20px
+  );
+}
+
+.stripe-hazard {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--hazard),
+    var(--hazard) 10px,
+    #260E15 10px,
+    #260E15 20px
+  );
+}
+
+/* Safe-area utilities */
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}

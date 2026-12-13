@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Runs — Global Dev Dashboard</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <link rel="stylesheet" href="/dashboard/styles.css" />
+  </head>
+  <body>
+    <div id="map" role="application" aria-label="Global live devices map"></div>
+
+    <header class="hud-bar">
+      <div class="hud-left">
+        <span class="hud-title">Runs Global Dashboard</span>
+        <span id="ws-status" class="pill pill-warn">Connecting…</span>
+        <span id="session-count" class="pill pill-accent">0 sessions</span>
+        <span id="device-count" class="pill pill-ok">0 live pins</span>
+      </div>
+      <div class="hud-right">
+        <label class="toggle-label">
+          <input id="toggle-trails" type="checkbox" checked />
+          <span>Trails</span>
+        </label>
+        <button id="btn-fit-all" type="button" class="btn">Fit All</button>
+        <a href="/" class="btn btn-link">Game UI →</a>
+      </div>
+    </header>
+
+    <details id="sessions-drawer" class="sessions-drawer" open>
+      <summary class="drawer-summary">
+        <span>Active Sessions &amp; States</span>
+        <span id="timeout-hint" class="hint"></span>
+      </summary>
+      <div id="sessions-body" class="drawer-body">
+        <div class="empty-state">No active sessions right now.</div>
+      </div>
+    </details>
+
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script src="/dashboard/app.js"></script>
+  </body>
+</html>

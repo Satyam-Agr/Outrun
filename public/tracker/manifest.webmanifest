@@ -1,0 +1,19 @@
+{
+  "name": "Runs GPS Tracker",
+  "short_name": "Runs Tracker",
+  "description": "Temporary web PWA GPS tracker for testing the Runs live location backend.",
+  "start_url": "/tracker/",
+  "scope": "/tracker/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/tracker/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

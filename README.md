@@ -1,111 +1,91 @@
-# 🏃 RUNS // Urban GPS Manhunt ("Cat & Mouse")
+# Runs — Real-Time GPS Game Backend & Web Client
 
-A real-time, city-wide multiplayer tag and stealth survival game built for mobile devices. Features an energy-efficient **Burst-and-Silent GPS Architecture** paired with a server-authoritative **Python FastAPI** in-memory backend and a modern **React 18** tactical mobile client.
+A push-based GPS tracking backend and live web game built on **Cloudflare Workers with Static Assets**, **Cloudflare D1 (SQLite)**, and **Durable Objects (WebSocket Hibernation API + Alarms)**.
+
+## Documentation Index
+
+- [Game States & Notifications Reference](docs/game-states-and-notifications.md) — complete guide to all pre-game, lobby, active-game (Common / Elimination / Infection) states, visibility matrix, and every notification/banner/HUD badge
+- [Architecture & Game State Machine](docs/architecture.md) — system design, state lifecycle, GPS rules, and `/tracker/*` APK cutover guide
+- [HTTP & WebSocket API Reference](docs/api.md) — endpoints, payloads, status codes, and WebSocket events
+- [Database Schema & Local D1 Guide](docs/database.md) — D1 tables, ER diagram, migrations, and local query commands
 
 ---
 
-## 🏗️ Architecture & Industry Standard Layout
+## Project Structure
 
-The repository maintains strict separation of concerns across distinct, decoupled top-level folders. **The frontend and backend communicate exclusively via REST APIs and WebSockets.**
-
-```
+```text
 runs game/
-├── backend/                      # Python 3.14+ FastAPI Server
-│   ├── app/
-│   │   ├── main.py               # Application factory, lifespan & CORS
-│   │   ├── core/                 # Pydantic Settings & HMAC instant session tokens
-│   │   ├── models/               # Schemas & slotted low-memory domain models
-│   │   ├── services/             # In-memory store, spatial engine, room manager, tag engine
-│   │   └── api/v1/               # REST endpoints (/auth, /rooms, /health) & WebSocket (/ws)
-│   ├── tests/                    # Pytest test suite (19 passing automated tests)
-│   ├── requirements.txt
-│   ├── pyproject.toml
-│   └── README.md
-│
-├── frontend/                     # React 18 + TypeScript + Vite Client (Mobile-First)
-│   ├── src/
-│   │   ├── components/           # Tactical Radar, BurstHUD, ProximityHUD, RoomLobby, InstantSignIn
-│   │   ├── hooks/                # useAuth, useGameRoom, useGpsBurst, useAudioHaptics
-│   │   ├── services/             # Decoupled platform abstractions (GPS, Haptics, WakeLock, Audio, API, WS)
-│   │   ├── types/                # Strongly-typed models and protocol events
-│   │   ├── App.tsx               # Primary orchestrator
-│   │   └── index.css             # 100dvh mobile viewports & safe-area insets
-│   ├── tests/                    # Vitest automated test suite (7 passing tests)
-│   ├── vite.config.ts
-│   ├── package.json
-│   └── README.md
-│
-├── docs/                         # Comprehensive Engineering Documentation
-│   ├── ARCHITECTURE.md           # System design & in-memory footprint analysis
-│   ├── API_SPECIFICATION.md      # REST and WebSocket protocols
-│   └── MOBILE_ROADMAP.md         # iOS & Android native deployment blueprint (Capacitor / React Native)
-│
-└── README.md                     # Root project documentation
+├── migrations/                  # Cloudflare D1 SQL migrations
+│   ├── 0001_init.sql            # Initial legacy device_sessions schema
+│   └── 0002_game_sessions.sql   # Players, game sessions, membership & location history
+├── src/                         # Cloudflare Worker (TypeScript, strict)
+│   ├── index.ts                 # HTTP & WebSocket router + Static Assets fallback
+│   ├── game-service.ts          # Player, session lifecycle, GPS & dashboard handlers
+│   ├── hub.ts                   # LocationHub Durable Object (per-session + dashboard WS + DC alarms)
+│   ├── db.ts                    # D1 SQLite queries
+│   ├── auth.ts                  # Player token generation, SHA-256 hashing & header extraction
+│   ├── validation.ts            # Payload & session code validation
+│   ├── types.ts                 # Shared TypeScript interfaces & WS message types
+│   └── tracker/
+│       └── router.ts            # Isolated temporary `/tracker/api/*` namespace (removable for APK)
+├── public/                      # Static Assets served by the Worker
+│   ├── index.html               # Runs Game UI (`/`)
+│   ├── styles.css
+│   ├── js/                      # Game UI modules (api.js, map.js, main.js)
+│   ├── dashboard/               # Standalone dev/test global live map (`/dashboard/`)
+│   └── tracker/                 # Temporary browser GPS sender (`/tracker/*`, removable for APK)
+├── scripts/
+│   └── simulate-devices.mjs     # 3-player game session simulator (including auto-DC demo)
+├── test/                        # Vitest suite (Workers runtime + D1 + DO WS/Alarms)
+├── docs/                        # Structured project documentation
+├── AGENTS.md                    # Project memory & engineering rules
+└── wrangler.jsonc               # Worker, D1, Durable Object & Static Assets config
 ```
 
 ---
 
-## ⚡ Quick Start & Development
+## Local Development Quickstart
 
-### 1. Run Automated Tests
-Execute both backend and frontend test suites with a single command:
-```bash
-npm test
+No external SQLite installation or Docker container is required — Wrangler emulates D1 locally using SQLite inside `.wrangler/state/v3/d1/`.
+
+### 1. Install Dependencies & Apply Local D1 Migrations
+```powershell
+npm install
+npm run db:migrate:local
 ```
-- **Backend**: 19 automated unit & integration tests covering instant sign-in, room lifecycle, spatial validation, memory pruning, and WebSockets.
-- **Frontend**: 7 automated unit tests covering API services and inverse-variance weighted centroid math.
 
-### 2. Start Full Stack (Backend + Frontend)
-```bash
-npm run dev:all
+### 2. Start the Local Server
+```powershell
+npm run dev
 ```
-This concurrently starts:
-- **FastAPI Server**: `http://localhost:8000` (OpenAPI Swagger docs at `http://localhost:8000/docs`, WebSocket at `ws://localhost:8000/api/v1/ws`)
-- **React Mobile Client**: `http://localhost:3000`
+- **Game UI:** `http://127.0.0.1:8787/`
+- **Global Dev Dashboard:** `http://127.0.0.1:8787/dashboard/`
 
-Or start them individually:
-```bash
-# Start backend only
-npm run dev:backend
+*(Use `npm run dev:verbose` if you want per-request `[wrangler:info]` access logs in the terminal.)*
 
-# Start frontend only
-npm run dev:frontend
+### 3. Simulate a 3-Player Game Session
+In a second terminal:
+```powershell
+npm run simulate
 ```
+Creates a 3-player match (`Alice`, `Bob`, `Charlie`), streams GPS every 2 seconds, and stops `Charlie` after 5 ticks to demonstrate automatic disconnect (DC) removal on `/dashboard/`.
+
+### 4. Test on a Real Phone via Cloudflare Tunnel
+Mobile browsers require HTTPS for Geolocation and Wake Lock. Expose your local Worker over HTTPS with a free quick tunnel:
+```powershell
+cloudflared tunnel --url http://127.0.0.1:8787
+```
+Open the printed `https://<random>.trycloudflare.com/` URL on your phone.
 
 ---
 
-## 📱 Playing On Mobile Devices (iOS & Android)
+## Scripts
 
-1. Connect your phone and development computer to the same Wi-Fi network.
-2. Find your computer's local IP address (`ipconfig` on Windows or `ifconfig` on macOS/Linux, e.g. `192.168.1.15`).
-3. Open mobile Safari (iOS) or Chrome (Android) and browse to `http://<your-ip>:3000`.
-4. Tap **"Share" -> "Add to Home Screen"** for standalone full-screen mobile app mode.
-5. Tap **"Allow Location"** when prompted for precision GPS tracking.
-
----
-
-## 🛰️ Key System Mechanics
-
-1. **Zero Database Instant Sign-In**:
-   - Players enter only their callsign or display name.
-   - Generates an HMAC-SHA256 cryptographically verifiable session token without any database or email required.
-2. **Ultra-Low Memory Footprint**:
-   - In-memory domain models use Python `__slots__ = True` to eliminate per-object `__dict__` overhead (saving up to ~70% RAM).
-   - Position history uses fixed-size circular deques (`collections.deque(maxlen=5)`), preventing unbounded memory growth.
-   - Automated background garbage collection wakes every 60 seconds to prune inactive sessions (>24h), empty rooms (>5 mins), and completed matches.
-   - Real-time memory telemetry is visible in the in-app **Memory Telemetry Dialog** via `GET /api/v1/health`.
-3. **Burst-and-Silent GPS Architecture**:
-   - 25 seconds in Silent Stealth Phase (0% battery drain, GPS radio asleep).
-   - 4 seconds in Active Burst Phase (high-frequency sample buffer, inverse-variance weighted centroid calculation).
-4. **Server-Authoritative Kinetic Verification**:
-   - Discards multipath jumps exceeding $13.5\text{ m/s}$ (~$48.6\text{ km/h}$).
-   - Hunters can only execute a tag when physical distance is verified to be $\le 10\text{ meters}$.
-   - Automatic 10-second tag challenge countdown sent to the runner's device.
-
----
-
-## 📚 Technical Documentation
-
-- 🏛️ **[System Architecture & Memory Analysis](docs/ARCHITECTURE.md)**
-- 📋 **[REST & WebSocket API Specification](docs/API_SPECIFICATION.md)**
-- 📱 **[iOS & Android Native App Roadmap](docs/MOBILE_ROADMAP.md)**
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Run local Worker + Static Assets (`--log-level warn`) |
+| `npm run dev:verbose` | Run local Worker with full request access logs |
+| `npm run db:migrate:local` | Apply pending D1 migrations to local SQLite |
+| `npm run typecheck` | Run strict TypeScript check (`tsc --noEmit`) |
+| `npm test` | Run Vitest suite inside Cloudflare Workers runtime |
+| `npm run simulate` | Simulate a 3-player live match with DC expiry |
