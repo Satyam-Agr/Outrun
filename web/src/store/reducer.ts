@@ -1,6 +1,40 @@
 import { sanitizeMessage } from "../lib/events";
-import type { SessionPlayerView, SessionWsMessage } from "../lib/protocol";
+import type { SessionPlayerView, SessionSnapshot, SessionWsMessage } from "../lib/protocol";
 import { INITIAL_ZONE_LOCAL, type RunsState, type ToastItem } from "./types";
+
+/**
+ * Preserve an active runner's private catch_pin across session snapshots/updates
+ * if a subsequent payload omits it (e.g. an HTTP response or transition broadcast).
+ */
+export function mergePreservedRunnerPins(
+  prevSession: SessionSnapshot | null,
+  nextSession: SessionSnapshot | null,
+): SessionSnapshot | null {
+  if (!nextSession || !prevSession) return nextSession;
+  if (nextSession.state !== "IN_GAME" || prevSession.state !== "IN_GAME") {
+    return nextSession;
+  }
+
+  let changed = false;
+  const players = nextSession.players.map((p) => {
+    if (
+      p.role === "runner" &&
+      p.status !== "detained" &&
+      p.status !== "spectator" &&
+      p.status !== "disqualified" &&
+      p.catch_pin == null
+    ) {
+      const prev = prevSession.players.find((pp) => pp.player_id === p.player_id);
+      if (prev?.catch_pin) {
+        changed = true;
+        return { ...p, catch_pin: prev.catch_pin };
+      }
+    }
+    return p;
+  });
+
+  return changed ? { ...nextSession, players } : nextSession;
+}
 
 const MAX_TRAIL_POINTS = 30;
 const MAX_TOASTS = 2;
@@ -52,8 +86,8 @@ export function applyWsMessage(
   switch (msg.type) {
     case "session_snapshot":
     case "session_updated": {
-      const nextSession = msg.session;
       const prevSession = state.session;
+      const nextSession = mergePreservedRunnerPins(prevSession, msg.session)!;
 
       if (nextSession.state === "ENDED") {
         return {
@@ -84,16 +118,42 @@ export function applyWsMessage(
         caughtMarkers = {};
         hunterPulse = null;
       } else if (nextSession.state === "IN_GAME") {
+        const viewerIsHunter =
+          Boolean(me && me.role === "hunter" && me.status !== "spectator");
         for (const p of nextSession.players) {
-          const isOut = p.status === "detained" || p.status === "spectator";
-          if (!isOut && p.lat != null && p.lon != null) {
+          const isOut =
+            p.status === "detained" ||
+            p.status === "spectator" ||
+            p.status === "disqualified";
+          const hiddenFromHunter =
+            viewerIsHunter &&
+            p.role === "runner" &&
+            p.runner_vis_state !== "COMPROMISED";
+          if (hiddenFromHunter || isOut) {
+            delete trails[p.player_id];
+          } else if (p.lat != null && p.lon != null) {
             trails = appendTrail(trails, p.player_id, p.lon, p.lat);
           }
+
           if (p.caught_lat != null && p.caught_lon != null) {
             caughtMarkers[p.player_id] = {
               name: p.name,
               lat: p.caught_lat,
               lon: p.caught_lon,
+              kind: "caught",
+              role: p.role,
+            };
+          } else if (
+            p.status === "disqualified" &&
+            p.lat != null &&
+            p.lon != null
+          ) {
+            caughtMarkers[p.player_id] = {
+              name: p.name,
+              lat: p.lat,
+              lon: p.lon,
+              kind: "disqualified",
+              role: p.role,
             };
           }
         }
@@ -227,9 +287,17 @@ export function applyWsMessage(
     case "runner_vis_update": {
       if (!state.session || state.session.state !== "IN_GAME") return {};
       const isSelf = myId !== null && msg.player_id === myId;
-      const prevSelf = isSelf
-        ? state.session.players.find((p) => p.player_id === myId)
+      const me = myId
+        ? state.session.players.find((p) => p.player_id === myId) ?? null
         : null;
+      const prevSelf = isSelf ? me : null;
+      const clearHotCoordsForHunter = Boolean(
+        me &&
+          me.role === "hunter" &&
+          me.status !== "spectator" &&
+          !isSelf &&
+          msg.vis_state !== "COMPROMISED",
+      );
 
       const players = state.session.players.map((p) =>
         p.player_id === msg.player_id
@@ -243,9 +311,18 @@ export function applyWsMessage(
               cold_until_ms: msg.cold_until_ms,
               last_known_lat: msg.last_known_lat,
               last_known_lon: msg.last_known_lon,
+              ...(clearHotCoordsForHunter
+                ? { lat: null, lon: null, accuracy_m: null }
+                : {}),
             }
           : p,
       );
+
+      let trails = state.trails;
+      if (clearHotCoordsForHunter && state.trails[msg.player_id]) {
+        trails = { ...state.trails };
+        delete trails[msg.player_id];
+      }
 
       let moment = state.moment;
       if (isSelf && prevSelf?.runner_vis_state !== msg.vis_state) {
@@ -258,6 +335,7 @@ export function applyWsMessage(
 
       return {
         session: { ...state.session, players },
+        trails,
         samplingEndsAtMs: isSelf
           ? msg.vis_state === "SAMPLING"
             ? (msg.sampling_ends_at_ms ?? nowMs + 5000)
@@ -366,6 +444,8 @@ export function applyWsMessage(
           name: msg.target_name,
           lat: msg.caught_lat,
           lon: msg.caught_lon,
+          kind: "caught",
+          role: "runner",
         };
       }
 
@@ -465,19 +545,54 @@ export function applyWsMessage(
         };
       }
 
-      const players = state.session.players.filter(
-        (p) => p.player_id !== msg.player_id,
+      const me = myId
+        ? state.session.players.find((p) => p.player_id === myId) ?? null
+        : null;
+      const dqLat = msg.lat ?? dqPlayer?.lat ?? null;
+      const dqLon = msg.lon ?? dqPlayer?.lon ?? null;
+      const dqName = msg.name ?? dqPlayer?.name ?? "Unknown";
+      const dqRole = msg.role ?? dqPlayer?.role;
+
+      const players = state.session.players.map((p) =>
+        p.player_id === msg.player_id
+          ? {
+              ...p,
+              status: "disqualified" as const,
+              lat: dqLat,
+              lon: dqLon,
+              circle_lat: null,
+              circle_lon: null,
+              last_known_lat: null,
+              last_known_lon: null,
+              compromised_until_ms: null,
+              cold_until_ms: null,
+              catch_pin: null,
+            }
+          : p,
       );
+
+      const nextCaught = { ...state.caughtMarkers };
+      if (me?.status !== "detained" && dqLat != null && dqLon != null) {
+        nextCaught[msg.player_id] = {
+          name: dqName,
+          lat: dqLat,
+          lon: dqLon,
+          kind: "disqualified",
+          role: dqRole,
+        };
+      }
+
       return {
         session: { ...state.session, players },
         trails: nextTrails,
+        caughtMarkers: nextCaught,
         eventLog: [
           ...state.eventLog,
           {
             id: nextId("ev"),
             kind: "disqualified",
             targetId: msg.player_id,
-            targetName: dqPlayer?.name,
+            targetName: dqName,
             elapsedSec: elapsedMatchSec(state, nowMs),
           },
         ],

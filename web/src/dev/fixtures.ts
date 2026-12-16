@@ -57,10 +57,10 @@ function session(overrides: Partial<SessionSnapshot> = {}): SessionSnapshot {
     created_at: new Date(now - 120_000).toISOString(),
     started_at: new Date(now - 180_000).toISOString(),
     players: [
-      player({ player_id: "p_rex", name: "Rex", role: "hunter", lat: BASE_LAT + 0.0008, lon: BASE_LON - 0.0006, catch_pin: null }),
-      player({ player_id: "p_mia", name: "Mia", role: "hunter", lat: BASE_LAT - 0.0005, lon: BASE_LON + 0.0009, catch_pin: null }),
+      player({ player_id: "p_rex", name: "Rex", role: "hunter", lat: null, lon: null, catch_pin: null }),
+      player({ player_id: "p_mia", name: "Mia", role: "hunter", lat: null, lon: null, catch_pin: null }),
       player({ player_id: "p_me", name: "Quiet Fox", role: "runner" }),
-      player({ player_id: "p_moth", name: "Neon Moth", role: "runner", lat: BASE_LAT - 0.0007, lon: BASE_LON - 0.0004, circle_lat: BASE_LAT - 0.0007, circle_lon: BASE_LON - 0.0004, catch_pin: null }),
+      player({ player_id: "p_moth", name: "Neon Moth", role: "runner", lat: BASE_LAT - 0.00045, lon: BASE_LON - 0.00035, circle_lat: null, circle_lon: null, catch_pin: null }),
     ],
     headcount: { hunters: 2, runners: 2 },
     timeout_ms: 30_000,
@@ -81,14 +81,16 @@ function baseState(overrides: Partial<RunsState> = {}): RunsState {
     samplingEndsAtMs: null,
     hunterPulse: {
       pins: [
-        { player_id: "p_rex", name: "Rex", lat: BASE_LAT + 0.0008, lon: BASE_LON - 0.0006, accuracy_m: 6, last_seen_ms: Date.now() },
+        { player_id: "p_rex", name: "Rex", lat: BASE_LAT + 0.00055, lon: BASE_LON - 0.00045, accuracy_m: 6, last_seen_ms: Date.now() },
+        { player_id: "p_mia", name: "Mia", lat: BASE_LAT - 0.00035, lon: BASE_LON + 0.00055, accuracy_m: 6, last_seen_ms: Date.now() },
       ],
       receivedAtMs: Date.now() - 4000,
       pulseMs: 15_000,
     },
     trails: {},
     caughtMarkers: {
-      p_zed: { name: "Zed", lat: BASE_LAT + 0.0003, lon: BASE_LON + 0.0005 },
+      p_zed: { name: "Zed", lat: BASE_LAT + 0.0003, lon: BASE_LON + 0.00045, kind: "caught", role: "runner" },
+      p_coyote: { name: "Void Coyote", lat: BASE_LAT - 0.0005, lon: BASE_LON + 0.0002, kind: "disqualified", role: "runner" },
     },
     caughtByName: "Rex",
     eventLog: [
@@ -142,7 +144,26 @@ export const BOARD_PRESETS: BoardPreset[] = [
   { id: "4-in-circle", group: "In-game", label: "4. Runner in circle", build: () => baseState() },
   { id: "5-exposed", group: "In-game", label: "5. Runner exposed", build: () => baseState({ session: session({ players: [player({ player_id: "p_rex", name: "Rex", role: "hunter", lat: BASE_LAT + 0.0012, lon: BASE_LON - 0.001, catch_pin: null }), player({ player_id: "p_me", runner_vis_state: "COMPROMISED", compromised_until_ms: Date.now() + 47_000 })] }) }) },
   { id: "6-cold", group: "In-game", label: "6. Runner cold", build: () => baseState({ session: session({ players: [player({ player_id: "p_rex", name: "Rex", role: "hunter" }), player({ player_id: "p_me", runner_vis_state: "COLD", cold_until_ms: Date.now() + 32_000 })] }) }) },
-  { id: "7-hunting", group: "In-game", label: "7. Hunter seeking", build: () => baseState({ player: { player_id: "p_rex", player_token: "t", name: "Rex" }, session: session({ players: [player({ player_id: "p_rex", name: "Rex", role: "hunter", catch_pin: null }), player({ player_id: "p_me", name: "Quiet Fox", role: "runner", runner_vis_state: "COMPROMISED", compromised_until_ms: Date.now() + 41_000 }), player({ player_id: "p_moth", name: "Neon Moth", role: "runner", runner_vis_state: "COLD", cold_until_ms: Date.now() + 28_000, last_known_lat: BASE_LAT - 0.0007, last_known_lon: BASE_LON - 0.0004 })] }) }) },
+  {
+    id: "7-hunting",
+    group: "In-game",
+    label: "7. Hunter seeking",
+    build: () =>
+      baseState({
+        player: { player_id: "p_rex", player_token: "t", name: "Rex" },
+        myFix: { lat: BASE_LAT, lon: BASE_LON, accuracy_m: 5 },
+        hunterPulse: null,
+        session: session({
+          players: [
+            player({ player_id: "p_rex", name: "Rex", role: "hunter", lat: BASE_LAT, lon: BASE_LON, catch_pin: null }),
+            player({ player_id: "p_mia", name: "Mia", role: "hunter", lat: BASE_LAT - 0.00035, lon: BASE_LON + 0.0005, catch_pin: null }),
+            player({ player_id: "p_me", name: "Quiet Fox", role: "runner", runner_vis_state: "COMPROMISED", compromised_until_ms: Date.now() + 41_000, lat: BASE_LAT + 0.00045, lon: BASE_LON - 0.00035, circle_lat: null, circle_lon: null, catch_pin: null }),
+            player({ player_id: "p_hare", name: "Ghost Hare", role: "runner", runner_vis_state: "IN_CIRCLE", lat: null, lon: null, circle_lat: BASE_LAT + 0.00035, circle_lon: BASE_LON + 0.0005, catch_pin: null }),
+            player({ player_id: "p_moth", name: "Neon Moth", role: "runner", runner_vis_state: "COLD", cold_until_ms: Date.now() + 28_000, lat: null, lon: null, circle_lat: null, circle_lon: null, last_known_lat: BASE_LAT - 0.00045, last_known_lon: BASE_LON - 0.0004, catch_pin: null }),
+          ],
+        }),
+      }),
+  },
   { id: "8-yellow", group: "In-game", label: "8. Yellow zone", build: () => baseState({ zoneLocal: { zone_status: "YELLOW_ZONE", distance_m: 312, red_zone_entered_at_ms: null, red_zone_timeout_ms: 30_000 } }) },
   { id: "9-red", group: "In-game", label: "9. Red zone", build: () => baseState({ zoneLocal: { zone_status: "RED_ZONE", distance_m: 342, red_zone_entered_at_ms: Date.now() - 6000, red_zone_timeout_ms: 30_000 } }) },
   { id: "10-detained", group: "In-game", label: "10. Detained (elim)", build: () => baseState({ session: session({ catch_mode: "elimination", players: [player({ player_id: "p_me", status: "detained", detained_until_ms: Date.now() + 42_000 })] }) }) },

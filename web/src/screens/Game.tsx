@@ -30,6 +30,13 @@ import { PlayerMarkers } from "../map/layers/PlayerMarkers";
 import { SearchCircles } from "../map/layers/SearchCircles";
 import { Trails } from "../map/layers/Trails";
 import { ZoneLayer } from "../map/layers/ZoneLayer";
+import {
+  computeDeadzoneTargetScreenCenter,
+  DEFAULT_MAP_ZOOM,
+  FOLLOW_DEADZONE_RADIUS_PX,
+  SHOW_CENTER_CIRCLE_BORDER,
+} from "../map/camera";
+import { CenterDeadzoneRing } from "../map/CenterDeadzoneRing";
 import { RunsMap } from "../map/RunsMap";
 import { closeSessionSocket } from "../net/socket";
 import { deriveStrips, deriveVisual, getMyMember } from "../store/derive";
@@ -42,13 +49,25 @@ export function GameScreen() {
   const { player, session, myFix, hunterPulse, trails, caughtMarkers, caughtByName, toasts, moment, conn, prefs } = state;
 
   const mapRef = useRef<MapRef | null>(null);
+  const hasCenteredOnPlayerRef = useRef(false);
+  const skipNextDeadzoneRef = useRef(false);
   const [followMe, setFollowMe] = useState(true);
-  const [fittedOnce, setFittedOnce] = useState(false);
+  const [mapLoaded, setMapLoaded] = useState(false);
 
   const [catchOpen, setCatchOpen] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"leave" | "end" | null>(null);
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedPinId) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setSelectedPinId(null);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedPinId]);
 
   const visual = deriveVisual(state, nowMs);
   const strips = deriveStrips(state, visual, nowMs);
@@ -59,16 +78,45 @@ export function GameScreen() {
   const isHunterWaiting = visual.personal === "hunter-waiting";
   const isHost = Boolean(player && session && session.host_player_id === player.player_id);
 
-  // Follow user pin smoothly when followMe is enabled
+  // Keep current player inside the central deadzone circle while in default follow mode
   useEffect(() => {
-    if (!followMe || isDetained || isSpectator) return;
+    if (!mapLoaded || !followMe || isDetained || isSpectator) return;
     const lat = myFix?.lat ?? me?.lat;
     const lon = myFix?.lon ?? me?.lon;
     const map = mapRef.current?.getMap();
-    if (map && lat != null && lon != null) {
-      map.easeTo({ center: [lon, lat], duration: 400 });
+    if (!map || lat == null || lon == null) return;
+
+    if (!hasCenteredOnPlayerRef.current) {
+      hasCenteredOnPlayerRef.current = true;
+      map.easeTo({ center: [lon, lat], zoom: DEFAULT_MAP_ZOOM, duration: 350 });
+      return;
     }
-  }, [followMe, isDetained, isSpectator, myFix?.lat, myFix?.lon, me?.lat, me?.lon]);
+
+    if (skipNextDeadzoneRef.current) {
+      skipNextDeadzoneRef.current = false;
+      return;
+    }
+
+    const canvas = map.getCanvas();
+    const viewportCenter = {
+      x: canvas.clientWidth / 2,
+      y: canvas.clientHeight / 2,
+    };
+    const playerPx = map.project([lon, lat]);
+    const targetScreenCenter = computeDeadzoneTargetScreenCenter(
+      playerPx,
+      viewportCenter,
+      FOLLOW_DEADZONE_RADIUS_PX,
+    );
+    if (targetScreenCenter) {
+      const nextCenter = map.unproject([targetScreenCenter.x, targetScreenCenter.y]);
+      map.easeTo({
+        center: [nextCenter.lng, nextCenter.lat],
+        zoom: DEFAULT_MAP_ZOOM,
+        duration: 350,
+      });
+    }
+  }, [mapLoaded, followMe, isDetained, isSpectator, myFix?.lat, myFix?.lon, me?.lat, me?.lon]);
 
   if (!player || !session) return null;
 
@@ -112,8 +160,10 @@ export function GameScreen() {
     const lon = myFix?.lon ?? me?.lon;
     const map = mapRef.current?.getMap();
     if (map && lat != null && lon != null) {
+      hasCenteredOnPlayerRef.current = true;
+      skipNextDeadzoneRef.current = true;
       setFollowMe(true);
-      map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16), duration: 350 });
+      map.easeTo({ center: [lon, lat], zoom: DEFAULT_MAP_ZOOM, duration: 350 });
     } else {
       fitZone();
     }
@@ -122,8 +172,8 @@ export function GameScreen() {
   function focusPlayer(p: SessionPlayerView) {
     const map = mapRef.current?.getMap();
     if (!map) return;
-    const lat = p.lat ?? p.circle_lat ?? p.last_known_lat;
-    const lon = p.lon ?? p.circle_lon ?? p.last_known_lon;
+    const lat = p.lat ?? p.caught_lat ?? p.circle_lat ?? p.last_known_lat;
+    const lon = p.lon ?? p.caught_lon ?? p.circle_lon ?? p.last_known_lon;
     if (lat != null && lon != null) {
       setFollowMe(false);
       map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 16.5), duration: 400 });
@@ -148,8 +198,10 @@ export function GameScreen() {
     }
   }
 
-  const initLat = session.zone.center_lat ?? myFix?.lat ?? 20.3555;
-  const initLon = session.zone.center_lon ?? myFix?.lon ?? 85.8189;
+  const myLat = myFix?.lat ?? me?.lat ?? null;
+  const myLon = myFix?.lon ?? me?.lon ?? null;
+  const initLat = (!isSpectator ? myLat : null) ?? session.zone.center_lat ?? 20.3555;
+  const initLon = (!isSpectator ? myLon : null) ?? session.zone.center_lon ?? 85.8189;
 
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-bg">
@@ -160,13 +212,22 @@ export function GameScreen() {
           initialViewState={{
             longitude: initLon,
             latitude: initLat,
-            zoom: 15.5,
+            zoom: DEFAULT_MAP_ZOOM,
           }}
-          onDragStart={() => setFollowMe(false)}
+          onClick={() => {
+            if (selectedPinId) setSelectedPinId(null);
+          }}
+          onMoveStart={(e) => {
+            if (e.originalEvent) {
+              setFollowMe(false);
+            }
+          }}
           onLoad={() => {
-            if (!fittedOnce) {
-              setFittedOnce(true);
+            setMapLoaded(true);
+            if (isSpectator || (myLat == null || myLon == null)) {
               fitZone();
+            } else {
+              hasCenteredOnPlayerRef.current = true;
             }
           }}
         >
@@ -175,22 +236,34 @@ export function GameScreen() {
             trails={trails}
             players={session.players}
             enabled={prefs.trails && !isDetained}
+            viewerRole={viewerRole}
           />
           <SearchCircles
             players={session.players}
             myId={player.player_id}
             viewerRole={viewerRole}
+            selectedPinId={selectedPinId}
+            onSelectPin={setSelectedPinId}
           />
           <ColdPins
             players={session.players}
             nowMs={nowMs}
             visible={!isDetained && (viewerRole === "hunter" || viewerRole === "spectator")}
+            selectedPinId={selectedPinId}
+            onSelectPin={setSelectedPinId}
           />
-          <CaughtMarkers markers={caughtMarkers} visible={!isDetained} />
+          <CaughtMarkers
+            markers={caughtMarkers}
+            visible={!isDetained}
+            selectedPinId={selectedPinId}
+            onSelectPin={setSelectedPinId}
+          />
           <HunterPulse
             pulse={hunterPulse}
             nowMs={nowMs}
             visible={!isDetained && viewerRole === "runner"}
+            selectedPinId={selectedPinId}
+            onSelectPin={setSelectedPinId}
           />
           <PlayerMarkers
             players={session.players}
@@ -198,8 +271,15 @@ export function GameScreen() {
             myFix={myFix}
             gpsRetrying={conn.gps === "retry"}
             detained={isDetained}
+            viewerRole={viewerRole}
+            selectedPinId={selectedPinId}
+            onSelectPin={setSelectedPinId}
           />
         </RunsMap>
+
+        {SHOW_CENTER_CIRCLE_BORDER && followMe && !isDetained && !isSpectator && (
+          <CenterDeadzoneRing radiusPx={FOLLOW_DEADZONE_RADIUS_PX} />
+        )}
       </div>
 
       {/* Hunter HIDING huge countdown above blurred map */}
@@ -271,16 +351,16 @@ export function GameScreen() {
             </button>
             {!isDetained && (
               <>
-                <button
-                  type="button"
-                  aria-label="Recenter on me"
-                  onClick={handleRecenter}
-                  className={`w-12 h-12 rounded-full glass-card flex items-center justify-center active:scale-95 transition-transform cursor-pointer ${
-                    followMe ? "text-brand border-brand/60" : "text-text-hi hover:bg-surface-2"
-                  }`}
-                >
-                  <GpsFix size={20} weight="bold" />
-                </button>
+                {!followMe && !isSpectator && (
+                  <button
+                    type="button"
+                    aria-label="Recenter on me"
+                    onClick={handleRecenter}
+                    className="w-12 h-12 rounded-full glass-card flex items-center justify-center text-brand border-brand/60 hover:bg-surface-2 active:scale-95 transition-transform cursor-pointer"
+                  >
+                    <GpsFix size={20} weight="bold" />
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label="Fit play zone"

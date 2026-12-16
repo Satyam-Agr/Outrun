@@ -1,10 +1,19 @@
 import type {
   CatchMode,
   HunterPulsePin,
+  PlayerRole,
   SessionSnapshot,
   StoredPlayer,
   ZoneStatus,
 } from "../lib/protocol";
+
+export interface DownedMarker {
+  name: string;
+  lat: number;
+  lon: number;
+  kind?: "caught" | "disqualified";
+  role?: PlayerRole;
+}
 
 export interface LoggedEvent {
   id: string;
@@ -68,7 +77,7 @@ export interface RunsState {
     pulseMs: number;
   } | null;
   trails: Record<string, [number, number][]>;
-  caughtMarkers: Record<string, { name: string; lat: number; lon: number }>;
+  caughtMarkers: Record<string, DownedMarker>;
   caughtByName: string | null;
   eventLog: LoggedEvent[];
   toasts: ToastItem[];

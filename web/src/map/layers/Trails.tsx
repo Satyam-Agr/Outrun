@@ -2,18 +2,21 @@ import { useMemo } from "react";
 import { Layer, Source } from "react-map-gl/maplibre";
 import type { LineStringFeature } from "../../lib/geo";
 import type { SessionPlayerView } from "../../lib/protocol";
+import { shouldShowPlayerPin, type ViewerMapRole } from "../pinModels";
 
 export function Trails({
   trails,
   players,
   enabled,
+  viewerRole,
 }: {
   trails: Record<string, [number, number][]>;
   players: SessionPlayerView[];
   enabled: boolean;
+  viewerRole: ViewerMapRole;
 }) {
   const data = useMemo(() => {
-    if (!enabled) {
+    if (!enabled || viewerRole === "detained") {
       return { type: "FeatureCollection" as const, features: [] };
     }
     const byId = new Map(players.map((p) => [p.player_id, p]));
@@ -22,7 +25,7 @@ export function Trails({
     for (const [playerId, coords] of Object.entries(trails)) {
       if (coords.length < 2) continue;
       const p = byId.get(playerId);
-      if (!p || p.status === "detained" || p.status === "spectator") continue;
+      if (!p || !shouldShowPlayerPin(p, viewerRole, true)) continue;
       const isExposed = p.role === "runner" && p.runner_vis_state === "COMPROMISED";
       const color = isExposed
         ? "#FF5F45"
@@ -41,7 +44,7 @@ export function Trails({
     }
 
     return { type: "FeatureCollection" as const, features };
-  }, [trails, players, enabled]);
+  }, [trails, players, enabled, viewerRole]);
 
   if (!enabled || data.features.length === 0) return null;
 

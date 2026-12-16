@@ -8,6 +8,7 @@ const useHttps = process.env.HTTPS === "1";
 
 export default defineConfig({
   root: "web",
+  envDir: "..",
   publicDir: "../public",
   build: {
     outDir: "../dist",

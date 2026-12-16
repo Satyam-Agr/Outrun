@@ -7,7 +7,6 @@ import {
   DotsThree,
   PersonSimpleRun,
   ShareNetwork,
-  Warning,
 } from "@phosphor-icons/react";
 import { useState } from "react";
 import { gameApi } from "../lib/api";
@@ -49,7 +48,6 @@ export function LobbyScreen() {
 
   const hunters = session.players.filter((p) => p.role === "hunter");
   const runners = session.players.filter((p) => p.role === "runner");
-  const unbalanced = hunters.length === 0 || runners.length === 0;
 
   async function handleCopyCode() {
     try {
@@ -368,13 +366,7 @@ export function LobbyScreen() {
               className="justify-between px-5"
             >
               <span className="flex items-center gap-2">
-                {unbalanced && (
-                  <Warning size={20} weight="fill" className="text-brand-ink" />
-                )}
                 <span>{starting ? "Starting" : "Start match"}</span>
-              </span>
-              <span className="font-mono-num text-sm font-bold opacity-85">
-                {hunters.length}H · {runners.length}R
               </span>
             </Button>
           ) : (

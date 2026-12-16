@@ -78,6 +78,7 @@ export function RosterSheet({
           {list.map((p) => {
             const hasLoc =
               (p.lat != null && p.lon != null) ||
+              (p.caught_lat != null && p.caught_lon != null) ||
               (p.circle_lat != null && p.circle_lon != null) ||
               (p.last_known_lat != null && p.last_known_lon != null);
             return (

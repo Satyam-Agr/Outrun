@@ -122,12 +122,29 @@ stateDiagram-v2
 
 ### 2.4 Map Visibility Matrix (Server-Enforced in `LocationHub`)
 
-| Viewer Role & Status | Active Hunters | Active Runners (Live Pin) | Runner `20m` Circles | Cold Last-Seen Pins (`❄️`) | Dead Markers (`✕`) | Own Timers & PIN |
+| Viewer Role & Status | Active Hunters | Active Runners (Live Pin) | Runner `20m` Circles | Cold Last-Seen Pins (`❄️`) | Downed Markers (`✕` Caught / `🚫` DQ) | Own Timers & PIN |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Active Hunter** | Live | Only while `COMPROMISED` | All Runners | All `COLD` Runners | Yes | Match & Hide timers |
-| **Active Runner** | `15s` `hunter_pulse` only | All Runners live | **Own circle only** (never other Runners') | None | Yes | Own 4-digit PIN + `LOCKING` / `IN CIRCLE` / `COMPROMISED` / `COLD` timers |
+| **Active Hunter** | Live (`AlliedHunterPin`) | **Only while `COMPROMISED`** (`HotTargetRunnerPin`) | All `IN_CIRCLE` Runners | All `COLD` Runners | Yes | Match & Hide timers |
+| **Active Runner** | `15s` `hunter_pulse` only (`RadarHunterPin`) | All Runners live (`FriendlyRunnerPin`) | **Own circle only** (never other Runners') | None | Yes | Own 4-digit PIN + `LOCKING` / `IN CIRCLE` / `COMPROMISED` / `COLD` timers |
 | **Detained** *(both modes)* | None | None | None | None | None | Detained countdown only |
-| **Spectator** *(Elimination)* | Live | Live | All Runners | All `COLD` Runners | Yes | Match timer (no private PINs) |
+| **Spectator** *(Elimination)* | Live (`AlliedHunterPin`) | Live (`HotTargetRunnerPin` when hot, `FriendlyRunnerPin` otherwise) | All `IN_CIRCLE` Runners | All `COLD` Runners | Yes | Match timer (no private PINs) |
+
+---
+
+### 2.5 Map Pin Models, Initials & Camera Follow (`web/src/map/`)
+
+All map markers display **up to 2 uppercase initials** by default (e.g. `QF` for *Quiet Fox*, `R` for *Rex*) to avoid overlapping text clutter, and reveal an anchored floating callout with the player's **full name and role/status** when tapped or clicked (dismissed by tapping again, clicking the map, or pressing `Escape`).
+
+| Pin / Marker Model | Screen(s) | Condition | Silhouette & Styling |
+| --- | --- | --- | --- |
+| **1. `AlliedHunterPin`** (`hunter-on-hunter`) | Hunter & Spectator | Active / DC Hunters | Circular `--hunter` (`#FF5F45`) seeker medallion with 4 N/E/S/W crosshair ticks (`isSelf` adds outer breathing halo + white ring). |
+| **2. `HotTargetRunnerPin`** (`runner-on-hunter`) | Hunter & Spectator | Runners **only while `COMPROMISED` (hot trail)** | Emerald `--runner` (`#34E0A1`) core locked inside 4 crimson target-reticle corner brackets + pulsing hot halo. Never shown while a Runner is hiding (`HIDDEN`, `SAMPLING`, `IN_CIRCLE`, or `COLD`). |
+| **3. `FriendlyRunnerPin`** (`runner-on-runner`) | Runner (& Spectator when non-hot) | Active / DC Runners | Tactical teardrop shield pin in `--runner` (`#34E0A1`) (`isSelf` adds outer breathing halo + white stroke). |
+| **4. `RadarHunterPin`** (`hunter-on-runner`) | Runner | Periodic `15s` `hunter_pulse` pings | `45°` rotated `--hunter` warning diamond with expanding radar ring and `{ageSec}s` pulse-age tag. |
+| **`ColdRunnerPin`** (`cold-runner`) | Hunter & Spectator | `COLD` (`40s` static last-known position) | Radial frost countdown ring (`#8CCBFF`) with initials + corner `❄️` badge. |
+| **`DownedPin`** (`downed-caught` / `downed-disqualified`) | Hunter, Runner & Spectator | Caught (`✕`) or Red-Zone Disqualified (`🚫`) | Muted slate badge (`✕` Caught) or hazard-bordered badge (`🚫` Disqualified) with initials at `(caught_lat, caught_lon)` or disqualification `(lat, lon)`. |
+
+- **Default Player-Centered Deadzone Camera (`web/src/map/camera.ts`):** Starts centered on the current player at `DEFAULT_MAP_ZOOM` (`17`) inside a `40px`-radius screen-center GPS deadzone circle (`FOLLOW_DEADZONE_RADIUS_PX`). GPS jitter inside the circle leaves the camera still; leaving the circle shifts the camera just enough to keep the player inside it. Any user pan or zoom disables auto-follow and reveals the **Recenter on me** button to return to default zoom and centering. Set `VITE_SHOW_CENTER_CIRCLE_BORDER=true` in `.env` to mount the thin visual border around the deadzone circle (completely unmounted from the DOM when `false` or unset).
 
 ---
 
@@ -188,4 +205,4 @@ Runner visibility transitions use **two dedicated dispatch functions** in `src/h
 | --- | --- | --- |
 | **`#gps-check-status`** | During `GPS_CHECK` gate | Reports geolocation permission requests, retry attempts, and confirmation (`GPS verified! Creating/Joining session…`) before entering `WAITING_LOBBY`. |
 | **`#error-toast`** *(5s auto-dismiss)* | API errors (`400`/`401`/`403`/`409`), GPS errors, `player_disqualified` (self), `match_ended`, `session_ended`, or `onDisconnected` | Surfaces actionable errors (e.g., invalid Catch PIN, GPS permission denied) and final match/session end reasons when returning to Pre-Lobby. |
-| **Map Pin & Marker Tooltips** | `player_disconnected`, `player_caught`, `runner_vis_update` | Visually marks `(DC)` grayed-out pins, `✕ <Name> (Caught)` Dead Markers, `❄️ <Name> (Last Seen)` Cold pins (Hunters), `Your Hiding Circle (20m)` (own Runner), and `Search Area: <Name> (20m)` (Hunters/Spectators). |
+| **Map Pin & Marker Callouts** | Tap / click any pin (`PlayerMarkers`, `HunterPulse`, `ColdPins`, `CaughtMarkers`, `SearchCircles`) | Pins display up to 2 initials by default (plus `(DC)` dashed/Wi-Fi-slash indicator when disconnected) and reveal a floating callout with the full player name and status (`You`, `Hunter`, `Runner`, `Hot trail`, `Cold trail`, `Search zone`, `Caught`, `Disqualified`) when clicked. |

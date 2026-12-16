@@ -1,12 +1,21 @@
-import { X } from "@phosphor-icons/react";
 import { Marker } from "react-map-gl/maplibre";
+import type { DownedMarker } from "../../store/types";
+import {
+  DownedPinVisual,
+  getInitials,
+  InteractivePinShell,
+} from "../pinModels";
 
 export function CaughtMarkers({
   markers,
   visible,
+  selectedPinId,
+  onSelectPin,
 }: {
-  markers: Record<string, { name: string; lat: number; lon: number }>;
+  markers: Record<string, DownedMarker>;
   visible: boolean;
+  selectedPinId: string | null;
+  onSelectPin: (id: string | null) => void;
 }) {
   if (!visible) return null;
   const entries = Object.entries(markers);
@@ -14,19 +23,33 @@ export function CaughtMarkers({
 
   return (
     <>
-      {entries.map(([id, m]) => (
-        <Marker key={`caught-${id}`} longitude={m.lon} latitude={m.lat} anchor="center">
-          <div className="flex flex-col items-center opacity-70 pointer-events-none select-none">
-            <X size={20} weight="bold" className="text-detained" />
-            <span
-              className="text-[11px] font-medium text-detained whitespace-nowrap"
-              style={{ textShadow: "0 0 4px #161A22, 0 0 8px #161A22" }}
+      {entries.map(([id, m]) => {
+        const kind = m.kind ?? "caught";
+        const isDq = kind === "disqualified";
+        const pinId = `downed:${id}`;
+        const selected = selectedPinId === pinId;
+
+        return (
+          <Marker
+            key={`caught-${id}`}
+            longitude={m.lon}
+            latitude={m.lat}
+            anchor="center"
+            style={{ zIndex: selected ? 35 : 8 }}
+          >
+            <InteractivePinShell
+              ariaLabel={`${m.name} (${isDq ? "Disqualified" : "Caught"})`}
+              selected={selected}
+              onToggle={() => onSelectPin(selected ? null : pinId)}
+              name={m.name}
+              subtitle={isDq ? "Disqualified" : "Caught"}
+              accent={isDq ? "hazard" : "detained"}
             >
-              {m.name}
-            </span>
-          </div>
-        </Marker>
-      ))}
+              <DownedPinVisual initials={getInitials(m.name)} kind={kind} />
+            </InteractivePinShell>
+          </Marker>
+        );
+      })}
     </>
   );
 }

@@ -134,6 +134,14 @@ export class LocationHub extends DurableObject<Env> {
         base.lat = null;
         base.lon = null;
         base.accuracy_m = null;
+      } else if (p.status === "disqualified") {
+        // Disqualified players leave a static marker at their disqualification coordinates
+        base.circle_lat = null;
+        base.circle_lon = null;
+        base.last_known_lat = null;
+        base.last_known_lon = null;
+        base.compromised_until_ms = null;
+        base.cold_until_ms = null;
       } else if (viewer.role === "hunter" && p.role === "runner") {
         // Hunters only see exact runner coords while runner is COMPROMISED
         if (p.runner_vis_state !== "COMPROMISED") {
@@ -167,6 +175,47 @@ export class LocationHub extends DurableObject<Env> {
       ...snapshot,
       players: filteredPlayers,
     };
+  }
+
+  private async broadcastSessionUpdated(
+    baseSnapshot: SessionSnapshot,
+    nowMs: number,
+  ): Promise<void> {
+    const timeoutMs = getTimeoutMs(this.env);
+    const redZoneTimeoutMs = getRedZoneTimeoutMs(this.env);
+    const hunterPulseMs = getHunterPulseMs(this.env);
+
+    for (const ws of this.ctx.getWebSockets()) {
+      const viewerId = this.getSocketPlayerId(ws);
+      let snapForViewer = baseSnapshot;
+      const viewer = viewerId
+        ? baseSnapshot.players.find((p) => p.player_id === viewerId)
+        : null;
+      if (
+        viewerId &&
+        baseSnapshot.state === "IN_GAME" &&
+        viewer?.role === "runner" &&
+        viewer.status !== "detained" &&
+        viewer.status !== "spectator"
+      ) {
+        const withPin = await getSessionSnapshot(
+          this.env.DB,
+          baseSnapshot.session_id,
+          timeoutMs,
+          nowMs,
+          {
+            redZoneTimeoutMs,
+            hunterPulseMs,
+            viewerPlayerId: viewerId,
+          },
+        );
+        if (withPin) snapForViewer = withPin;
+      }
+      this.sendToSocket(ws, {
+        type: "session_updated",
+        session: this.filterSnapshotForViewer(snapForViewer, viewerId),
+      });
+    }
   }
 
   private sendToSocket(ws: WebSocket, message: SessionWsMessage | DashboardWsMessage): void {
@@ -574,7 +623,9 @@ export class LocationHub extends DurableObject<Env> {
       : null;
     this.activePlayers.clear();
     for (const p of snapshot.players) {
-      this.activePlayers.set(p.player_id, p);
+      if (p.status !== "disqualified") {
+        this.activePlayers.set(p.player_id, p);
+      }
     }
 
     if (this.sessionState === "IN_GAME" && this.nextHunterPulseMs === null) {
@@ -785,11 +836,7 @@ export class LocationHub extends DurableObject<Env> {
         hunterPulseMs,
       });
       if (snap) {
-        for (const ws of this.ctx.getWebSockets()) {
-          const viewerId = this.getSocketPlayerId(ws);
-          const filtered = this.filterSnapshotForViewer(snap, viewerId);
-          this.sendToSocket(ws, { type: "session_updated", session: filtered });
-        }
+        await this.broadcastSessionUpdated(snap, nowMs);
       }
 
       this.sendHunterPulse();
@@ -1038,6 +1085,10 @@ export class LocationHub extends DurableObject<Env> {
             session_id: this.sessionId,
             player_id: p.player_id,
             reason: "Disqualified: stayed in Red Zone past timeout",
+            name: p.name,
+            role: p.role,
+            lat: p.lat,
+            lon: p.lon,
           });
           this.broadcastGameEvent(
             "player_disqualified",
@@ -1200,7 +1251,9 @@ export class LocationHub extends DurableObject<Env> {
         : null;
       this.activePlayers.clear();
       for (const p of snapshot.players) {
-        this.activePlayers.set(p.player_id, p);
+        if (p.status !== "disqualified") {
+          this.activePlayers.set(p.player_id, p);
+        }
       }
 
       if (snapshot.state === "IN_GAME" && this.nextHunterPulseMs === null) {
@@ -1209,28 +1262,7 @@ export class LocationHub extends DurableObject<Env> {
       await this.persistMeta();
 
       // Send role-filtered snapshot (with each player's own catch_pin if runner)
-      for (const ws of this.ctx.getWebSockets()) {
-        const viewerId = this.getSocketPlayerId(ws);
-        let snapForViewer = snapshot;
-        if (viewerId && snapshot.state === "IN_GAME") {
-          const withPin = await getSessionSnapshot(
-            this.env.DB,
-            snapshot.session_id,
-            getTimeoutMs(this.env),
-            nowMs,
-            {
-              redZoneTimeoutMs: getRedZoneTimeoutMs(this.env),
-              hunterPulseMs: getHunterPulseMs(this.env),
-              viewerPlayerId: viewerId,
-            },
-          );
-          if (withPin) snapForViewer = withPin;
-        }
-        this.sendToSocket(ws, {
-          type: "session_updated",
-          session: this.filterSnapshotForViewer(snapForViewer, viewerId),
-        });
-      }
+      await this.broadcastSessionUpdated(snapshot, nowMs);
 
       await this.scheduleNextAlarm();
       return Response.json({ ok: true });
@@ -1541,6 +1573,10 @@ export class LocationHub extends DurableObject<Env> {
         session_id: body.session_id,
         player_id: body.player_id,
         reason: body.reason,
+        name: dqPlayer?.name,
+        role: dqPlayer?.role,
+        lat: dqPlayer?.lat ?? null,
+        lon: dqPlayer?.lon ?? null,
       });
       if (dqPlayer) {
         this.broadcastGameEvent(

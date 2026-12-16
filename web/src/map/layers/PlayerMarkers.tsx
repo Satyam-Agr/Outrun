@@ -1,6 +1,15 @@
-import { WifiSlash } from "@phosphor-icons/react";
 import { Marker } from "react-map-gl/maplibre";
 import type { SessionPlayerView } from "../../lib/protocol";
+import {
+  AlliedHunterPinVisual,
+  FriendlyRunnerPinVisual,
+  getInitials,
+  HotTargetRunnerPinVisual,
+  InteractivePinShell,
+  selectLivePinModel,
+  shouldShowPlayerPin,
+  type ViewerMapRole,
+} from "../pinModels";
 
 export function PlayerMarkers({
   players,
@@ -8,21 +17,26 @@ export function PlayerMarkers({
   myFix,
   gpsRetrying,
   detained,
+  viewerRole,
+  selectedPinId,
+  onSelectPin,
 }: {
   players: SessionPlayerView[];
   myId: string | null;
   myFix: { lat: number; lon: number; accuracy_m: number | null } | null;
   gpsRetrying: boolean;
   detained: boolean;
+  viewerRole: ViewerMapRole;
+  selectedPinId: string | null;
+  onSelectPin: (id: string | null) => void;
 }) {
-  if (detained) return null;
+  if (detained || viewerRole === "detained") return null;
 
   const visible = players.filter((p) => {
-    if (p.status === "detained" || p.status === "spectator") return false;
     const isSelf = p.player_id === myId;
     const lat = isSelf ? (myFix?.lat ?? p.lat) : p.lat;
     const lon = isSelf ? (myFix?.lon ?? p.lon) : p.lon;
-    return lat != null && lon != null;
+    return shouldShowPlayerPin(p, viewerRole, lat != null && lon != null);
   });
 
   return (
@@ -31,72 +45,66 @@ export function PlayerMarkers({
         const isSelf = p.player_id === myId;
         const lat = (isSelf ? (myFix?.lat ?? p.lat) : p.lat)!;
         const lon = (isSelf ? (myFix?.lon ?? p.lon) : p.lon)!;
-        const isHunter = p.role === "hunter";
         const isDc = p.status === "disconnected";
-        const isExposed =
-          !isHunter && p.runner_vis_state === "COMPROMISED" && !isSelf;
+        const isCompromised =
+          p.role === "runner" && p.runner_vis_state === "COMPROMISED";
+        const model = selectLivePinModel(p.role, viewerRole, isCompromised);
+        const initials = getInitials(p.name);
+        const pinId = `player:${p.player_id}`;
+        const selected = selectedPinId === pinId;
 
-        const teamColor = isHunter ? "var(--hunter)" : "var(--runner)";
+        const subtitle = isSelf
+          ? "You"
+          : isDc
+            ? "Offline"
+            : model === "runner-on-hunter"
+              ? "Hot trail"
+              : p.role === "hunter"
+                ? "Hunter"
+                : "Runner";
 
-        if (isSelf) {
-          return (
-            <Marker key={p.player_id} longitude={lon} latitude={lat} anchor="center">
-              <div className="relative flex items-center justify-center pointer-events-none">
-                <span
-                  className="absolute w-10 h-10 rounded-full animate-breathe"
-                  style={{ backgroundColor: teamColor }}
-                />
-                <span
-                  className="relative w-4 h-4 rounded-full border-2 border-text-hi"
-                  style={{
-                    backgroundColor: gpsRetrying ? "transparent" : teamColor,
-                  }}
-                />
-              </div>
-            </Marker>
-          );
-        }
+        const accent =
+          model === "hunter-on-hunter" || model === "runner-on-hunter"
+            ? "hunter"
+            : "runner";
 
         return (
-          <Marker key={p.player_id} longitude={lon} latitude={lat} anchor="center">
-            <div className="relative flex flex-col items-center pointer-events-none select-none">
-              <div className="relative flex items-center justify-center">
-                {isExposed && (
-                  <span
-                    className="absolute w-9 h-9 rounded-full border-2 border-hunter animate-pulse-halo"
-                    style={{ backgroundColor: "rgb(255 95 69 / 0.2)" }}
-                  />
-                )}
-                <span
-                  className={`relative w-3 h-3 rounded-full ${
-                    isDc ? "opacity-40 border border-dashed border-text-hi" : ""
-                  }`}
-                  style={{
-                    backgroundColor: isDc ? "var(--detained)" : teamColor,
-                    boxShadow: isDc ? "none" : "0 0 0 1.5px var(--bg)",
-                  }}
+          <Marker
+            key={p.player_id}
+            longitude={lon}
+            latitude={lat}
+            anchor="center"
+            style={{ zIndex: selected ? 35 : isSelf ? 25 : 15 }}
+          >
+            <InteractivePinShell
+              ariaLabel={`${p.name}${isSelf ? " (You)" : ""} (${p.role})`}
+              selected={selected}
+              onToggle={() => onSelectPin(selected ? null : pinId)}
+              name={p.name}
+              subtitle={subtitle}
+              accent={accent}
+            >
+              {model === "hunter-on-hunter" ? (
+                <AlliedHunterPinVisual
+                  initials={initials}
+                  isSelf={isSelf}
+                  isDisconnected={isDc}
+                  gpsRetrying={isSelf && gpsRetrying}
                 />
-                {isDc && (
-                  <WifiSlash
-                    size={11}
-                    weight="bold"
-                    className="absolute -top-2.5 -right-2.5 text-detained"
-                  />
-                )}
-              </div>
-              <span
-                className={`mt-1 text-[12px] font-medium whitespace-nowrap ${
-                  isDc
-                    ? "text-detained opacity-60"
-                    : isExposed
-                      ? "text-hunter font-bold"
-                      : "text-text-mid"
-                }`}
-                style={{ textShadow: "0 0 4px #161A22, 0 0 8px #161A22" }}
-              >
-                {p.name}
-              </span>
-            </div>
+              ) : model === "runner-on-hunter" ? (
+                <HotTargetRunnerPinVisual
+                  initials={initials}
+                  isDisconnected={isDc}
+                />
+              ) : (
+                <FriendlyRunnerPinVisual
+                  initials={initials}
+                  isSelf={isSelf}
+                  isDisconnected={isDc}
+                  gpsRetrying={isSelf && gpsRetrying}
+                />
+              )}
+            </InteractivePinShell>
           </Marker>
         );
       })}

@@ -79,6 +79,16 @@ Open the printed `https://<random>.trycloudflare.com/` URL on your phone.
 
 ---
 
+## Environment Variables
+
+Frontend Vite variables are read from the repository root `.env` (see [`.env.example`](.env.example)):
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `VITE_SHOW_CENTER_CIRCLE_BORDER` | `false` | Toggles the thin border component around the screen-center GPS deadzone circle on the in-game map (`true` / `1` / `yes` / `on` to mount it; any other value or unset completely omits the component from the DOM rather than hiding it via CSS). |
+
+---
+
 ## Scripts
 
 | Command | Description |

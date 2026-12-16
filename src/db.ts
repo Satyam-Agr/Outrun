@@ -889,14 +889,17 @@ export async function getSessionSnapshot(
               sp.lat, sp.lon, sp.accuracy_m, sp.battery, sp.recorded_at, sp.last_seen_ms
        FROM session_players sp
        INNER JOIN players p ON p.player_id = sp.player_id
-       WHERE sp.session_id = ? AND sp.status IN ('active', 'disconnected', 'detained', 'spectator')
+       WHERE sp.session_id = ? AND sp.status IN ('active', 'disconnected', 'detained', 'spectator', 'disqualified')
        ORDER BY sp.joined_at ASC`,
     )
     .bind(sessionId)
     .all<SessionPlayerDbRow>();
 
   const cutoffMs = nowMs - timeoutMs;
-  const players: SessionPlayerView[] = (playersRes.results ?? []).map((p) => {
+  const visibleRows = (playersRes.results ?? []).filter(
+    (p) => p.status !== "disqualified" || session.state === "IN_GAME",
+  );
+  const players: SessionPlayerView[] = visibleRows.map((p) => {
     const effectiveStatus: MemberStatus =
       !options?.includeExpired &&
       session.state === "IN_GAME" &&

@@ -169,6 +169,20 @@ describe("Hide & Seek game mode", () => {
       (m) => m.type === "hunter_pulse",
       4000,
     );
+    const runnerSeekingUpdatePromise = waitForWsMessage(
+      runnerWs,
+      (m) =>
+        m.type === "session_updated" &&
+        (m.session as { sub_phase?: string }).sub_phase === "SEEKING",
+      4000,
+    );
+    const hunterSeekingUpdatePromise = waitForWsMessage(
+      hunterWs,
+      (m) =>
+        m.type === "session_updated" &&
+        (m.session as { sub_phase?: string }).sub_phase === "SEEKING",
+      4000,
+    );
 
     // Trigger DO alarm wakeup via a normal GPS push during HIDING
     await postJson(
@@ -183,6 +197,18 @@ describe("Hide & Seek game mode", () => {
     );
 
     await poll1sPromise;
+    const runnerSeekingMsg = (await runnerSeekingUpdatePromise) as {
+      session: { players: Array<{ player_id: string; catch_pin?: string }> };
+    };
+    expect(
+      runnerSeekingMsg.session.players.find((p) => p.player_id === runner.player_id)?.catch_pin,
+    ).toBe(myPin);
+    const hunterSeekingMsg = (await hunterSeekingUpdatePromise) as {
+      session: { players: Array<{ player_id: string; catch_pin?: string }> };
+    };
+    expect(
+      hunterSeekingMsg.session.players.find((p) => p.player_id === runner.player_id)?.catch_pin,
+    ).toBeUndefined();
     await hunterPulsePromise;
     const circleMsg = await inCirclePromise;
     expect(circleMsg.type).toBe("runner_vis_update");
@@ -374,7 +400,17 @@ describe("Hide & Seek game mode", () => {
       { lat: 20.3595, lon: 85.8189 },
       hunter.player_token,
     );
-    await hunterDqPromise;
+    const hunterDqMsg = (await hunterDqPromise) as {
+      type: string;
+      name?: string;
+      role?: string;
+      lat?: number | null;
+      lon?: number | null;
+    };
+    expect(hunterDqMsg.name).toBe(hunter.name);
+    expect(hunterDqMsg.role).toBe("hunter");
+    expect(hunterDqMsg.lat).toBeCloseTo(20.3595, 4);
+    expect(hunterDqMsg.lon).toBeCloseTo(85.8189, 4);
     await runnersWinPromise;
 
     ws.close();

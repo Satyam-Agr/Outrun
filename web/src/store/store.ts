@@ -5,7 +5,7 @@ import type {
   StoredPlayer,
   ZoneStatus,
 } from "../lib/protocol";
-import { applyWsMessage } from "./reducer";
+import { applyWsMessage, mergePreservedRunnerPins } from "./reducer";
 import {
   INITIAL_ZONE_LOCAL,
   type ActiveMoment,
@@ -109,7 +109,9 @@ export const useRunsStore = create<RunsStore>((set) => ({
   },
 
   setSession(session) {
-    set({ session });
+    set((state) => ({
+      session: mergePreservedRunnerPins(state.session, session),
+    }));
   },
 
   dispatchWs(msg, nowMs = Date.now()) {

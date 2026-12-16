@@ -534,7 +534,18 @@ export async function handleStartSession(
     }
   }
 
-  return jsonResponse({ ok: true, session: snapshot });
+  const hostPin = runnerPins.find((r) => r.playerId === auth.player.player_id)?.pin;
+  const hostSession =
+    snapshot && hostPin
+      ? {
+          ...snapshot,
+          players: snapshot.players.map((p) =>
+            p.player_id === auth.player.player_id ? { ...p, catch_pin: hostPin } : p,
+          ),
+        }
+      : snapshot;
+
+  return jsonResponse({ ok: true, session: hostSession });
 }
 
 export async function handleCatchPlayer(

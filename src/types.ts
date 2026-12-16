@@ -206,7 +206,16 @@ export type SessionWsMessage =
     }
   | { type: "player_disconnected"; session_id: string; player_id: string }
   | { type: "player_left"; session_id: string; player_id: string }
-  | { type: "player_disqualified"; session_id: string; player_id: string; reason: string }
+  | {
+      type: "player_disqualified";
+      session_id: string;
+      player_id: string;
+      reason: string;
+      name?: string;
+      role?: PlayerRole;
+      lat?: number | null;
+      lon?: number | null;
+    }
   | { type: "headcount_update"; hunters: number; runners: number }
   | {
       type: "player_caught";

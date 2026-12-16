@@ -511,6 +511,12 @@ describe("Runs game session lifecycle, GPS rules & dashboard", () => {
     );
     const dqMsg = await dqPromise;
     expect(dqMsg.type).toBe("player_disqualified");
+    if (dqMsg.type === "player_disqualified") {
+      expect(dqMsg.name).toBe(runner.name);
+      expect(dqMsg.role).toBe("runner");
+      expect(dqMsg.lat).toBeCloseTo(20.359, 4);
+      expect(dqMsg.lon).toBeCloseTo(85.8189, 4);
+    }
     await huntersWinPromise;
 
     // Disqualified player cannot push GPS anymore (403)

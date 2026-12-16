@@ -1,3 +1,5 @@
+import { getInitials } from "../map/pinModels";
+
 export type MonogramTone = "neutral" | "brand" | "hunter" | "runner" | "spectator" | "detained";
 
 const TONE_MAP: Record<MonogramTone, string> = {
@@ -18,8 +20,8 @@ export function Monogram({
   tone?: MonogramTone;
   size?: "sm" | "md";
 }) {
-  const initial = (name.trim()[0] ?? "?").toUpperCase();
-  const dims = size === "sm" ? "w-7 h-7 text-xs" : "w-9 h-9 text-sm";
+  const initial = getInitials(name);
+  const dims = size === "sm" ? "w-7 h-7 text-[11px]" : "w-9 h-9 text-xs";
   return (
     <span
       aria-hidden="true"

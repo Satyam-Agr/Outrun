@@ -171,4 +171,122 @@ describe("applyWsMessage reducer", () => {
     expect(patch.outcome?.reason).toBe("All runners caught.");
     expect(patch.session).toBeNull();
   });
+
+  it("preserves active runner catch_pin when session_updated omits it, and drops it when detained", () => {
+    const state = baseState();
+    const updatedWithoutPin = makeSession({
+      sub_phase: "SEEKING",
+      players: [
+        makePlayer({ player_id: "p_host", role: "hunter", catch_pin: null }),
+        makePlayer({ player_id: "p_me", role: "runner", catch_pin: undefined }),
+      ],
+    });
+    const patchSeeking = applyWsMessage(state, {
+      type: "session_updated",
+      session: updatedWithoutPin,
+    });
+    expect(
+      patchSeeking.session?.players.find((p) => p.player_id === "p_me")?.catch_pin,
+    ).toBe("4829");
+
+    const updatedDetained = makeSession({
+      sub_phase: "SEEKING",
+      players: [
+        makePlayer({ player_id: "p_host", role: "hunter", catch_pin: null }),
+        makePlayer({ player_id: "p_me", role: "runner", status: "detained", catch_pin: undefined }),
+      ],
+    });
+    const patchDetained = applyWsMessage(state, {
+      type: "session_updated",
+      session: updatedDetained,
+    });
+    expect(
+      patchDetained.session?.players.find((p) => p.player_id === "p_me")?.catch_pin,
+    ).toBeUndefined();
+  });
+
+  it("clears cached runner lat/lon and trail on hunter screen when hot trail cools down", () => {
+    const hunterState = baseState({
+      player: { player_id: "p_host", player_token: "tok_h", name: "Rex" },
+      trails: {
+        p_me: [
+          [85.8189, 20.3555],
+          [85.8191, 20.3557],
+        ],
+      },
+      session: makeSession({
+        players: [
+          makePlayer({ player_id: "p_host", name: "Rex", role: "hunter", catch_pin: null }),
+          makePlayer({
+            player_id: "p_me",
+            name: "Quiet Fox",
+            role: "runner",
+            runner_vis_state: "COMPROMISED",
+            lat: 20.3557,
+            lon: 85.8191,
+          }),
+        ],
+      }),
+    });
+
+    const patch = applyWsMessage(hunterState, {
+      type: "runner_vis_update",
+      player_id: "p_me",
+      name: "Quiet Fox",
+      vis_state: "COLD",
+      circle_lat: null,
+      circle_lon: null,
+      circle_radius_m: 20,
+      compromised_until_ms: null,
+      cold_until_ms: 1_900_000,
+      last_known_lat: 20.3557,
+      last_known_lon: 85.8191,
+    });
+
+    const runnerAfter = patch.session?.players.find((p) => p.player_id === "p_me");
+    expect(runnerAfter?.runner_vis_state).toBe("COLD");
+    expect(runnerAfter?.lat).toBeNull();
+    expect(runnerAfter?.lon).toBeNull();
+    expect(patch.trails?.p_me).toBeUndefined();
+  });
+
+  it("records disqualified marker coordinates for other disqualified players", () => {
+    const state = baseState({
+      session: makeSession({
+        players: [
+          makePlayer({ player_id: "p_host", name: "Rex", role: "hunter", catch_pin: null }),
+          makePlayer({ player_id: "p_me", name: "Quiet Fox", role: "runner" }),
+          makePlayer({
+            player_id: "p_moth",
+            name: "Neon Moth",
+            role: "runner",
+            lat: 20.359,
+            lon: 85.821,
+          }),
+        ],
+      }),
+    });
+
+    const patch = applyWsMessage(state, {
+      type: "player_disqualified",
+      session_id: "K7Q2MX",
+      player_id: "p_moth",
+      reason: "Disqualified: stayed in Red Zone past timeout",
+      name: "Neon Moth",
+      role: "runner",
+      lat: 20.359,
+      lon: 85.821,
+    });
+
+    expect(patch.caughtMarkers?.p_moth).toEqual({
+      name: "Neon Moth",
+      lat: 20.359,
+      lon: 85.821,
+      kind: "disqualified",
+      role: "runner",
+    });
+    expect(
+      patch.session?.players.find((p) => p.player_id === "p_moth")?.status,
+    ).toBe("disqualified");
+  });
 });

@@ -2,21 +2,36 @@ import { useMemo } from "react";
 import { Layer, Marker, Source } from "react-map-gl/maplibre";
 import { circlePolygon } from "../../lib/geo";
 import type { SessionPlayerView } from "../../lib/protocol";
+import {
+  getInitials,
+  InteractivePinShell,
+  type ViewerMapRole,
+} from "../pinModels";
 
 export function SearchCircles({
   players,
   myId,
   viewerRole,
+  selectedPinId,
+  onSelectPin,
 }: {
   players: SessionPlayerView[];
   myId: string | null;
-  viewerRole: "hunter" | "runner" | "spectator" | "detained";
+  viewerRole: ViewerMapRole;
+  selectedPinId: string | null;
+  onSelectPin: (id: string | null) => void;
 }) {
   const circles = useMemo(() => {
     if (viewerRole === "detained") return [];
     return players.filter((p) => {
       if (p.role !== "runner") return false;
-      if (p.status === "detained" || p.status === "spectator") return false;
+      if (
+        p.status === "detained" ||
+        p.status === "spectator" ||
+        p.status === "disqualified"
+      ) {
+        return false;
+      }
       if (p.runner_vis_state !== "IN_CIRCLE") return false;
       if (p.circle_lat == null || p.circle_lon == null) return false;
       // Runners only ever see their own circle
@@ -79,24 +94,36 @@ export function SearchCircles({
         />
       </Source>
 
-      {/* Runner name label along top edge for Hunters / Spectators */}
+      {/* Compact initials chip along top edge of hiding circle for Hunters / Spectators */}
       {circles
         .filter((c) => c.player_id !== myId)
         .map((c) => {
           const offsetLat = (c.circle_radius_m || 20) / 111_111;
+          const pinId = `circle:${c.player_id}`;
+          const selected = selectedPinId === pinId;
           return (
             <Marker
               key={`circle-lbl-${c.player_id}`}
               longitude={c.circle_lon!}
               latitude={c.circle_lat! + offsetLat}
               anchor="bottom"
+              style={{ zIndex: selected ? 35 : 11 }}
             >
-              <span
-                className="text-[11px] font-semibold text-runner whitespace-nowrap px-1 select-none pointer-events-none"
-                style={{ textShadow: "0 0 4px #161A22, 0 0 8px #161A22" }}
+              <InteractivePinShell
+                ariaLabel={`${c.name} (Hiding search zone)`}
+                selected={selected}
+                onToggle={() => onSelectPin(selected ? null : pinId)}
+                name={c.name}
+                subtitle="Search zone"
+                accent="runner"
               >
-                {c.name}
-              </span>
+                <span
+                  data-pin-model="search-circle-chip"
+                  className="px-1.5 py-0.5 rounded-full bg-surface-1/95 border border-runner/70 font-hud text-[10px] font-extrabold text-runner shadow-sm leading-tight"
+                >
+                  {getInitials(c.name)}
+                </span>
+              </InteractivePinShell>
             </Marker>
           );
         })}

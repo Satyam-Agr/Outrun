@@ -165,6 +165,10 @@ export type SessionWsMessage =
       session_id: string;
       player_id: string;
       reason: string;
+      name?: string;
+      role?: PlayerRole;
+      lat?: number | null;
+      lon?: number | null;
     }
   | { type: "headcount_update"; hunters: number; runners: number }
   | {
